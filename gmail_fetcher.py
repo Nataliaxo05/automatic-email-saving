@@ -1,0 +1,231 @@
+import email
+import imaplib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Optional, Set, Tuple
+
+from clients import Client, ClientManager
+from config import Config
+from email_parser import extract_and_save_attachments, parse_email_message
+from folder_manager import FolderManager
+from pdf_generator import generate_email_pdf
+from state_manager import StateManager
+
+
+class GmailAttachmentFetcher:
+    """
+    Connects to Gmail over IMAP SSL, searches and filters emails from authorized clients,
+    downloads attachments, creates email summary PDFs, and guarantees all touched emails
+    remain marked UNREAD (UNSEEN).
+    """
+
+    def __init__(
+        self,
+        client_manager: ClientManager,
+        folder_manager: FolderManager,
+        state_manager: StateManager,
+        imap_server: str = Config.IMAP_SERVER,
+        imap_port: int = Config.IMAP_PORT,
+        username: str = Config.GMAIL_USER,
+        password: str = Config.GMAIL_APP_PASSWORD,
+        only_unseen: bool = Config.ONLY_UNSEEN,
+        require_attachments: bool = True,
+        font_path: Optional[Path] = Config.WINDOWS_FONT_PATH
+    ):
+        self.client_manager = client_manager
+        self.folder_manager = folder_manager
+        self.state_manager = state_manager
+        self.imap_server = imap_server
+        self.imap_port = imap_port
+        self.username = username
+        self.password = password
+        self.only_unseen = only_unseen
+        self.require_attachments = require_attachments
+        self.font_path = font_path
+
+        self.logger = state_manager.logger
+        self.touched_ids: Set[bytes] = set()
+
+    def connect(self) -> imaplib.IMAP4_SSL:
+        """Establishes an SSL connection to Gmail IMAP and logs in using App Password."""
+        self.logger.info(f"Connecting to IMAP server {self.imap_server}:{self.imap_port}...")
+        imap = imaplib.IMAP4_SSL(self.imap_server, self.imap_port)
+        imap.login(self.username, self.password)
+        imap.select("INBOX")
+        self.logger.info("Successfully connected and authenticated with Gmail.")
+        return imap
+
+    def build_imap_search_criteria(self, lookback_time: datetime) -> str:
+        """
+        Builds the IMAP search query.
+        IMAP SINCE accepts dates in format: DD-Mon-YYYY (e.g. 01-Jan-2026).
+        """
+        imap_date_str = lookback_time.strftime("%d-%b-%Y")
+        if self.only_unseen:
+            return f'(UNSEEN SINCE "{imap_date_str}")'
+        else:
+            return f'(SINCE "{imap_date_str}")'
+
+    def process_inbox(self, imap_conn: Optional[imaplib.IMAP4_SSL] = None) -> Tuple[int, int]:
+        """
+        Main execution method:
+        1. Queries IMAP for relevant messages since lookback time.
+        2. Inspects messages, filtering only those from known clients.
+        3. Downloads attachments and generates summary PDF into the monthly folder.
+        4. Explicitly resets the \\Seen flag on all touched messages.
+        5. Updates the persistent state and connection log.
+
+        Returns (messages_processed_count, attachments_saved_count).
+        """
+        connection_time = datetime.now(timezone.utc)
+        lookback_time = self.state_manager.get_effective_lookback_time()
+        self.touched_ids.clear()
+
+        should_close_conn = False
+        imap = imap_conn
+
+        processed_emails_count = 0
+        total_attachments_saved = 0
+
+        try:
+            if imap is None:
+                imap = self.connect()
+                should_close_conn = True
+
+            criteria = self.build_imap_search_criteria(lookback_time)
+            self.logger.info(f"Searching messages with IMAP criteria: {criteria}")
+            status, search_data = imap.search(None, criteria)
+
+            if status != "OK" or not search_data or not search_data[0]:
+                self.logger.info("No matching messages found in inbox.")
+                self.state_manager.record_connection_and_save(
+                    connection_time=connection_time,
+                    messages_processed=0,
+                    attachments_saved=0
+                )
+                return 0, 0
+
+            msg_ids = search_data[0].split()
+            self.logger.info(f"Found {len(msg_ids)} potential message(s) to inspect.")
+
+            for msg_id in msg_ids:
+                # Mark as touched immediately upon retrieval attempt
+                self.touched_ids.add(msg_id)
+
+                # Fetch using BODY.PEEK[] so IMAP doesn't mark \Seen automatically
+                fetch_status, fetch_data = imap.fetch(msg_id, "(BODY.PEEK[])")
+                if fetch_status != "OK" or not fetch_data or not fetch_data[0]:
+                    continue
+
+                raw_bytes = fetch_data[0][1]
+                if not isinstance(raw_bytes, bytes):
+                    continue
+
+                email_obj = parse_email_message(raw_bytes)
+
+                # 1. Deduplication check via Message-ID
+                if email_obj.message_id and self.state_manager.is_message_processed(email_obj.message_id):
+                    self.logger.debug(f"Skipping already processed Message-ID: {email_obj.message_id}")
+                    continue
+
+                # 2. Check precise timestamp (IMAP SINCE is only day-accurate)
+                if email_obj.date_sent < lookback_time:
+                    self.logger.debug(
+                        f"Skipping message sent at {email_obj.date_sent} earlier than cutoff {lookback_time}"
+                    )
+                    continue
+
+                # 3. Client verification: check if sender is in clients list
+                client = self.client_manager.find_client_by_sender(email_obj.sender_header)
+                if client is None:
+                    self.logger.debug(
+                        f"Sender '{email_obj.sender_header}' is not a registered client. Skipping."
+                    )
+                    continue
+
+                self.logger.info(
+                    f"Processing email from client: '{client.name}' (NIP: {client.nip}), "
+                    f"Subject: '{email_obj.subject}'"
+                )
+
+                # 4. Check for attachments
+                has_attachments = (
+                    email_obj.raw_message.is_multipart() and
+                    any(
+                        part.get_content_disposition() == "attachment" or part.get_filename() is not None
+                        for part in email_obj.raw_message.walk()
+                    )
+                )
+
+                if self.require_attachments and not has_attachments:
+                    self.logger.info(
+                        f"Email from '{client.name}' has no attachments. Skipping saving per configuration."
+                    )
+                    # Mark processed so we don't re-evaluate
+                    if email_obj.message_id:
+                        self.state_manager.mark_message_processed(email_obj.message_id)
+                    continue
+
+                # 5. Determine target monthly folder for this client
+                target_month_folder = self.folder_manager.get_target_month_folder(
+                    client=client,
+                    ref_date=email_obj.date_sent
+                )
+
+                # 6. Download attachments into target folder (plain structure)
+                saved_attachments = extract_and_save_attachments(
+                    msg=email_obj.raw_message,
+                    target_folder=target_month_folder
+                )
+                total_attachments_saved += len(saved_attachments)
+
+                # 7. Generate PDF summary right after parsing MIME and saving attachments
+                pdf_path = generate_email_pdf(
+                    email_data=email_obj,
+                    attachments=saved_attachments,
+                    output_folder=target_month_folder,
+                    client=client,
+                    font_path=self.font_path
+                )
+                self.logger.info(
+                    f"Saved {len(saved_attachments)} attachment(s) and generated PDF: {pdf_path.name} "
+                    f"in folder '{target_month_folder}'"
+                )
+
+                # Record processed message
+                if email_obj.message_id:
+                    self.state_manager.mark_message_processed(email_obj.message_id)
+                processed_emails_count += 1
+
+        finally:
+            # 8. EXPLICITLY reset \Seen flag on every touched message ID
+            if imap and self.touched_ids:
+                self.logger.info(
+                    f"Restoring UNREAD status for {len(self.touched_ids)} touched message(s)..."
+                )
+                for msg_id in self.touched_ids:
+                    try:
+                        # Explicitly remove \Seen flag as required
+                        imap.store(msg_id, "-FLAGS", "\\Seen")
+                    except Exception as e:
+                        self.logger.warning(f"Could not unmark \\Seen on msg {msg_id}: {e}")
+
+            # Safely close IMAP connection
+            if should_close_conn and imap:
+                try:
+                    imap.close()
+                except Exception:
+                    pass
+                try:
+                    imap.logout()
+                except Exception:
+                    pass
+
+        # 9. Record connection and save state
+        self.state_manager.record_connection_and_save(
+            connection_time=connection_time,
+            messages_processed=processed_emails_count,
+            attachments_saved=total_attachments_saved
+        )
+
+        return processed_emails_count, total_attachments_saved

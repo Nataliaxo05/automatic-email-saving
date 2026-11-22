@@ -1,0 +1,5 @@
+# Structure: Name Surname; email address; NIP number
+# Lines starting with # are comments and will be ignored.
+Jan Kowalski; jan.kowalski@example.com; 1234567890
+Anna Nowak; anna.nowak@firma.pl; 9876543210
+Piotr Wiśniewski; kontakt@wisniewski-transport.pl; 5252525252
