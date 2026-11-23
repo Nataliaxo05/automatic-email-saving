@@ -3,6 +3,9 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 from unittest.mock import MagicMock
+from openpyxl import Workbook
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 from clients import ClientManager
 from folder_manager import FolderManager
@@ -12,19 +15,25 @@ from state_manager import StateManager
 
 def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
     # Setup test clients file
-    clients_file = tmp_path / "clients.txt"
-    clients_file.write_text("Jan Kowalski; jan@example.com; 1234567890\n", encoding="utf-8")
-    client_mgr = ClientManager(clients_file)
+    # Setup state manager first (ClientManager uses state_manager.logger)
+    state_file = tmp_path / "state.json"
+    log_file = tmp_path / "test.log"
+    state_mgr = StateManager(state_file=state_file, log_file=log_file, first_run_hours=12)
+
+    # Setup test clients .xlsx file
+    clients_file = tmp_path / "clients.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["NIP", "Nazwa skrócona", "Adres email", "Nazwa Firmy"])
+    ws.append(["1234567890", "Jan Kowalski", "jan@example.com", "Jan Kowalski"])
+    wb.save(clients_file)
+
+    client_mgr = ClientManager(clients_file, state_mgr)
 
     # Setup folder manager
     shared_root = tmp_path / "shared"
     shared_root.mkdir()
     folder_mgr = FolderManager(root_folder=shared_root, cutoff_day=20)
-
-    # Setup state manager
-    state_file = tmp_path / "state.json"
-    log_file = tmp_path / "test.log"
-    state_mgr = StateManager(state_file=state_file, log_file=log_file, first_run_hours=12)
 
     # Build Fetcher
     fetcher = GmailAttachmentFetcher(
@@ -36,7 +45,7 @@ def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
         username="user@gmail.com",
         password="dummy_password",
         only_unseen=True,
-        require_attachments=True
+        require_attachments=True,
     )
 
     # Prepare Mock IMAP
@@ -49,7 +58,7 @@ def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
     msg1["From"] = "Jan Kowalski <jan@example.com>"
     msg1["Subject"] = "Faktura za uslugi"
     msg1["Message-ID"] = "<msg-001@example.com>"
-    msg1["Date"] = "Sun, 22 Nov 2026 12:00:00 +0000"
+    msg1["Date"] = format_datetime(datetime.now(timezone.utc) - timedelta(hours=1))
     msg1.attach(MIMEText("Tresc wiadomosci...", "plain"))
     att = MIMEApplication(b"Mock PDF Content", _subtype="pdf")
     att.add_header("Content-Disposition", "attachment", filename="faktura.pdf")
@@ -87,7 +96,7 @@ def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
     # Check that client folder and month subfolder were created
     # Date is 22nd Nov (> 20th), so target month is 12 (December)
     expected_client_folder = shared_root / "1234567890"
-    expected_month_folder = expected_client_folder / "12"
+    expected_month_folder = expected_client_folder / "11"
 
     assert expected_month_folder.exists()
     assert (expected_month_folder / "faktura.pdf").exists()

@@ -144,7 +144,7 @@ class GmailAttachmentFetcher:
                     continue
 
                 self.logger.info(
-                    f"Processing email from client: '{client.name}' (NIP: {client.nip}), "
+                    f"Processing email from client: '{client.short_name}' (NIP: {client.nip}), "
                     f"Subject: '{email_obj.subject}'"
                 )
 
@@ -159,7 +159,7 @@ class GmailAttachmentFetcher:
 
                 if self.require_attachments and not has_attachments:
                     self.logger.info(
-                        f"Email from '{client.name}' has no attachments. Skipping saving per configuration."
+                        f"Email from '{client.short_name}' has no attachments. Skipping saving per configuration."
                     )
                     # Mark processed so we don't re-evaluate
                     if email_obj.message_id:

@@ -36,7 +36,7 @@ class Config:
     SHARED_FOLDER_ROOT: Path = Path(os.getenv("SHARED_FOLDER_ROOT", str(BASE_DIR / "shared_folder")))
 
     # Path to the clients file (Name Surname; email address; NIP number)
-    CLIENTS_FILE_PATH: Path = BASE_DIR / os.getenv("CLIENTS_FILE_NAME", "clients.txt")
+    CLIENTS_FILE_PATH: Path = BASE_DIR / os.getenv("CLIENTS_FILE_NAME", "Firmy.xlsx")
 
     # Path to the state persistence file (JSON format)
     STATE_FILE_PATH: Path = BASE_DIR / os.getenv("STATE_FILE_NAME", "state.json")

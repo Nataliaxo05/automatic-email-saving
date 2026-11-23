@@ -119,7 +119,7 @@ def generate_email_pdf(
     add_meta_line("Date & Time:", dt_display)
     add_meta_line("From:", email_data.sender_header or email_data.sender_email)
     if client:
-        add_meta_line("Client Name:", client.name)
+        add_meta_line("Client Name:", client.short_name)
         add_meta_line("Client NIP:", client.nip)
     add_meta_line("Subject:", email_data.subject)
     if email_data.message_id:

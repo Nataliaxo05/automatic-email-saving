@@ -17,7 +17,7 @@ def test_generate_email_pdf(tmp_path: Path):
         attachments=[]
     )
 
-    client = Client(name="Jan Kowalski", email="jan@example.com", nip="1234567890")
+    client = Client(short_name="Jan Kowalski", email="jan@example.com", nip="1234567890")
 
     attachments = [
         AttachmentInfo(

@@ -17,16 +17,15 @@ class FolderManager:
     def calculate_target_month(self, ref_date: Optional[datetime] = None) -> int:
         """
         Determines the target month (1 to 12) based on the business rule:
-        - 1st (00:00:00) until the 20th: current month
-        - After 20th (21st onwards) until end of month: next month (with Dec -> Jan rollover)
+        - 1st (00:00:00) until the 20th: last month
+        - After 20th (21st onwards) until end of month: current month (with Dec -> Jan rollover)
         """
         if ref_date is None:
             ref_date = datetime.now()
 
         if ref_date.day <= self.cutoff_day:
-            return ref_date.month
-        else:
-            return 1 if ref_date.month == 12 else ref_date.month + 1
+            return 12 if ref_date.month == 1 else ref_date.month - 1
+        return ref_date.month
 
     def find_client_subfolder(self, client: Client) -> Optional[Path]:
         """
