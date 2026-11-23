@@ -96,7 +96,7 @@ def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
     # Check that client folder and month subfolder were created
     # Date is 22nd Nov (> 20th), so target month is 12 (December)
     expected_client_folder = shared_root / "1234567890"
-    expected_month_folder = expected_client_folder / "11"
+    expected_month_folder = expected_client_folder / "2026" / "11"
 
     assert expected_month_folder.exists()
     assert (expected_month_folder / "faktura.pdf").exists()

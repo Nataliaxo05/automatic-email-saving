@@ -4,35 +4,25 @@ from clients import Client
 from folder_manager import FolderManager
 
 
-def test_calculate_target_month_before_or_on_cutoff_is_previous_month():
+def test_calculate_target_year_month_before_or_on_cutoff():
     fm = FolderManager(root_folder=Path("/dummy"), cutoff_day=20)
 
-    # 1st to 20th -> previous month
-    d1 = datetime(2026, 10, 1, 0, 0, 0)
-    assert fm.calculate_target_month(d1) == 9
+    # Oct 1 to Oct 20, 2026 -> 2026 / 9
+    assert fm.calculate_target_year_month(datetime(2026, 10, 1, 0, 0, 0)) == (2026, 9)
+    assert fm.calculate_target_year_month(datetime(2026, 10, 20, 23, 59, 59)) == (2026, 9)
 
-    d20 = datetime(2026, 10, 20, 23, 59, 59)
-    assert fm.calculate_target_month(d20) == 9
+    # Before 20th of January 2027 -> previous year (2026), month 12
+    assert fm.calculate_target_year_month(datetime(2027, 1, 19, 23, 59, 59)) == (2026, 12)
 
-    # January on or before 20th -> December (12)
-    d_jan10 = datetime(2026, 1, 10, 12, 0, 0)
-    assert fm.calculate_target_month(d_jan10) == 12
-
-
-def test_calculate_target_month_after_cutoff_is_current_month():
+def test_calculate_target_year_month_after_cutoff():
     fm = FolderManager(root_folder=Path("/dummy"), cutoff_day=20)
 
-    # After 20th (21st to end of month) -> current month
-    d21 = datetime(2026, 10, 21, 0, 0, 0)
-    assert fm.calculate_target_month(d21) == 10
+    # After 20th of Oct 2026 -> 2026 / 10
+    assert fm.calculate_target_year_month(datetime(2026, 10, 21, 0, 0, 0)) == (2026, 10)
+    assert fm.calculate_target_year_month(datetime(2026, 10, 31, 23, 59, 59)) == (2026, 10)
 
-    d31 = datetime(2026, 10, 31, 23, 59, 59)
-    assert fm.calculate_target_month(d31) == 10
-
-    # November after 20th -> November (11)
-    d_nov23 = datetime(2026, 11, 23, 9, 0, 0)
-    assert fm.calculate_target_month(d_nov23) == 11
-
+    # Nov 23, 2026 -> 2026 / 11
+    assert fm.calculate_target_year_month(datetime(2026, 11, 23, 21, 54, 0)) == (2026, 11)
 
 def test_find_client_subfolder_regex(tmp_path: Path):
     fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
@@ -57,24 +47,24 @@ def test_get_or_create_client_folder_fallback(tmp_path: Path):
     assert "9876543210" in folder.name
 
 
-def test_get_target_month_folder_creates_expected_month(tmp_path: Path):
+def test_get_target_month_folder_creates_year_and_month_path(tmp_path: Path):
     fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
     client = Client(short_name="Jan", email="jan@example.com", nip="1234567890")
 
-    # 15th October (<= 20th) -> creates previous month folder ("9" / September)
-    d_oct15 = datetime(2026, 10, 15)
-    prev_month_folder = fm.get_target_month_folder(client, ref_date=d_oct15)
-    assert prev_month_folder.exists()
-    assert prev_month_folder.name == "9"
+    # 15th Oct 2026 (<= 20th) -> <client_folder>/2026/9
+    folder_oct15 = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 15))
+    assert folder_oct15.exists()
+    assert folder_oct15.parent.name == "2026"
+    assert folder_oct15.name == "9"
 
-    # 25th October (> 20th) -> creates current month folder ("10" / October)
-    d_oct25 = datetime(2026, 10, 25)
-    curr_month_folder = fm.get_target_month_folder(client, ref_date=d_oct25)
-    assert curr_month_folder.exists()
-    assert curr_month_folder.name == "10"
+    # 25th Oct 2026 (> 20th) -> <client_folder>/2026/10
+    folder_oct25 = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 25))
+    assert folder_oct25.exists()
+    assert folder_oct25.parent.name == "2026"
+    assert folder_oct25.name == "10"
 
-    # 23rd November (> 20th) -> creates current month folder ("11" / November)
-    d_nov23 = datetime(2026, 11, 23)
-    nov_folder = fm.get_target_month_folder(client, ref_date=d_nov23)
-    assert nov_folder.exists()
-    assert nov_folder.name == "11"
+    # 10th Jan 2027 (<= 20th) -> <client_folder>/2026/12
+    folder_jan10 = fm.get_target_month_folder(client, ref_date=datetime(2027, 1, 10))
+    assert folder_jan10.exists()
+    assert folder_jan10.parent.name == "2026"
+    assert folder_jan10.name == "12"

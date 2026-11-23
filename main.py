@@ -36,7 +36,7 @@ def check_configuration(client_mgr: ClientManager, state_mgr: StateManager):
     clients = client_mgr.get_all_clients()
     print(f"Loaded {len(clients)} client(s) from {Config.CLIENTS_FILE_PATH.name}:")
     for idx, c in enumerate(clients, start=1):
-        print(f"  {idx}. {c.name} | Email: {c.email} | NIP: {c.nip} (Clean: {c.clean_nip})")
+        print(f"  {idx}. {c.short_name} | Email: {c.email} | NIP: {c.nip} (Clean: {c.clean_nip})")
     print()
 
 
@@ -62,7 +62,7 @@ def main():
         return
 
     # Initialize Client Manager
-    client_mgr = ClientManager(clients_file=Config.CLIENTS_FILE_PATH)
+    client_mgr = ClientManager(clients_file=Config.CLIENTS_FILE_PATH, state_manager=state_mgr)
 
     if args.check_config:
         print_banner()

@@ -72,9 +72,16 @@ automatic-email-saving/
 ## Quick Start & Setup
 
 ### 1. Requirements & Dependencies
-Ensure Python 3.10+ is installed. Install required packages:
+Ensure Python 3.10+ is installed. Initialize venv:
 ```bash
-pip install fpdf2 python-dotenv pytest
+python -m venv .venv
+source .venv/bin/activate 
+# or on Windows
+.\.venv\Scripts\activate
+```
+Install dependancies 
+```bash
+pip install -r requirements.txt
 ```
 
 ### 2. Configure Gmail (Google App Password)

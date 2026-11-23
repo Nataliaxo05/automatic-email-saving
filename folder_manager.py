@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from clients import Client
+from typing import Optional, Tuple
 
 
 class FolderManager:
@@ -14,18 +15,26 @@ class FolderManager:
         # Ensure the root shared directory exists
         self.root_folder.mkdir(parents=True, exist_ok=True)
 
-    def calculate_target_month(self, ref_date: Optional[datetime] = None) -> int:
+    def calculate_target_year_month(self, ref_date: Optional[datetime] = None) -> Tuple[int, int]:
         """
-        Determines the target month (1 to 12) based on the business rule:
-        - 1st (00:00:00) until the 20th: last month
-        - After 20th (21st onwards) until end of month: current month (with Dec -> Jan rollover)
+        Determines (target_year, target_month) based on cutoff_day:
+        - 1st through cutoff_day (20th): previous month (with Jan -> Dec of previous year)
+        - After cutoff_day (21st+): current month and year
         """
         if ref_date is None:
             ref_date = datetime.now()
 
         if ref_date.day <= self.cutoff_day:
-            return 12 if ref_date.month == 1 else ref_date.month - 1
-        return ref_date.month
+            if ref_date.month == 1:
+                return ref_date.year - 1, 12
+            return ref_date.year, ref_date.month - 1
+
+        return ref_date.year, ref_date.month
+
+    def calculate_target_month(self, ref_date: Optional[datetime] = None) -> int:
+        """Returns only the target month (1..12) for compatibility."""
+        _, month = self.calculate_target_year_month(ref_date)
+        return month
 
     def find_client_subfolder(self, client: Client) -> Optional[Path]:
         """
@@ -71,16 +80,18 @@ class FolderManager:
         inside the client's folder. Also recognizes existing zero-padded folders like '01'.
         """
         client_folder = self.get_or_create_client_folder(client)
-        target_month_num = self.calculate_target_month(ref_date)
+        target_year, target_month = self.calculate_target_year_month(ref_date)
 
-        # Check if folder exists as "11" or "01" (if user pre-created padded folders)
-        candidate_names = [str(target_month_num), f"{target_month_num:02d}"]
+        year_folder = client_folder / str(target_year)
+
+        candidate_names = [str(target_month), f"{target_month:02d}"]
+        # Check if folder exists as "11" or "01" under <client_folder>/<year>
         for name in candidate_names:
-            candidate_path = client_folder / name
+            candidate_path = year_folder / name
             if candidate_path.is_dir():
                 return candidate_path
 
-        # By default create standard integer string name ('1', '2', ..., '12')
-        target_path = client_folder / str(target_month_num)
+        # By default create <client_folder>/<year>/<month> with standard integer string name ('1'..'12')
+        target_path = year_folder / str(target_month)
         target_path.mkdir(parents=True, exist_ok=True)
         return target_path
