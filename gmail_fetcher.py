@@ -3,6 +3,8 @@ import imaplib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Set, Tuple
+import hashlib
+import ssl
 
 from clients import Client, ClientManager
 from config import Config
@@ -46,13 +48,20 @@ class GmailAttachmentFetcher:
         self.logger = state_manager.logger
         self.touched_ids: Set[bytes] = set()
 
-    def connect(self) -> imaplib.IMAP4_SSL:
+    def connect(self) -> imaplib.IMAP4:
         """Establishes an SSL connection to Gmail IMAP and logs in using App Password."""
         self.logger.info(f"Connecting to IMAP server {self.imap_server}:{self.imap_port}...")
-        imap = imaplib.IMAP4_SSL(self.imap_server, self.imap_port)
+        context = ssl.create_default_context()
+        if self.imap_port == 143:
+            imap = imaplib.IMAP4(self.imap_server, self.imap_port, timeout=30)
+            imap.starttls(ssl_context=context)
+        else:
+            imap = imaplib.IMAP4_SSL(
+                self.imap_server, self.imap_port, ssl_context=context, timeout=30
+            )
         imap.login(self.username, self.password)
         imap.select("INBOX")
-        self.logger.info("Successfully connected and authenticated with Gmail.")
+        self.logger.info(f"Successfully connected and authenticated as {self.username}.")
         return imap
 
     def build_imap_search_criteria(self, lookback_time: datetime) -> str:
@@ -122,12 +131,17 @@ class GmailAttachmentFetcher:
                     continue
 
                 email_obj = parse_email_message(raw_bytes)
+                dedup_id = (
+                    email_obj.message_id.strip()
+                    if email_obj.message_id
+                    else f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
+                )
 
                 # 1. Deduplication check via Message-ID
-                if email_obj.message_id and self.state_manager.is_message_processed(email_obj.message_id):
+                if self.state_manager.is_message_processed(dedup_id):
                     self.logger.debug(f"Skipping already processed Message-ID: {email_obj.message_id}")
                     continue
-
+                
                 # 2. Check precise timestamp (IMAP SINCE is only day-accurate)
                 if email_obj.date_sent < lookback_time:
                     self.logger.debug(
@@ -163,7 +177,7 @@ class GmailAttachmentFetcher:
                     )
                     # Mark processed so we don't re-evaluate
                     if email_obj.message_id:
-                        self.state_manager.mark_message_processed(email_obj.message_id)
+                        self.state_manager.mark_message_processed(dedup_id)
                     continue
 
                 # 5. Determine target monthly folder for this client
@@ -194,7 +208,7 @@ class GmailAttachmentFetcher:
 
                 # Record processed message
                 if email_obj.message_id:
-                    self.state_manager.mark_message_processed(email_obj.message_id)
+                    self.state_manager.mark_message_processed(dedup_id)
                 processed_emails_count += 1
 
         finally:

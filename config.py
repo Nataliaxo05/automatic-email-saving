@@ -23,6 +23,19 @@ class Config:
     # Format: "abcd efgh ijkl mnop" or "abcdefghijklmnop"
     GMAIL_APP_PASSWORD: str = os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "")
 
+
+    # Second domain Connection Details
+    # IMAP server and port for domain mail
+    IMAP2_SERVER: str = os.getenv("IMAP2_SERVER", "imap.gmail.com")
+    IMAP2_PORT: int = int(os.getenv("IMAP2_PORT", "993"))
+    
+    # Gmail account email address (e.g., your_email@gmail.com)
+    IMAP2_USER: str = os.getenv("IMAP2_USER", "")
+    
+    # 16-character Google App Password (requires 2-Step Verification)
+    # Format: "abcd efgh ijkl mnop" or "abcdefghijklmnop"
+    IMAP2_APP_PASSWORD: str = os.getenv("IMAP2_APP_PASSWORD", "").replace(" ", "")
+
     # Mail filter configuration
     # ONLY_UNSEEN: True to only search unread (UNSEEN) emails, False to search all incoming emails in the time window
     ONLY_UNSEEN: bool = os.getenv("ONLY_UNSEEN", "True").lower() in ("true", "1", "yes")
@@ -40,6 +53,7 @@ class Config:
 
     # Path to the state persistence file (JSON format)
     STATE_FILE_PATH: Path = BASE_DIR / os.getenv("STATE_FILE_NAME", "state.json")
+    STATE2_FILE_PATH: Path = BASE_DIR / os.getenv("STATE2_FILE_NAME", "state_cba.json")
 
     # Path to the operational and connection log file
     LOG_FILE_PATH: Path = BASE_DIR / os.getenv("LOG_FILE_NAME", "email_saving.log")
@@ -62,4 +76,8 @@ class Config:
             errors.append("GMAIL_USER is not set. Please provide your Gmail address in .env or config.py.")
         if not cls.GMAIL_APP_PASSWORD:
             errors.append("GMAIL_APP_PASSWORD is not set. Please provide a 16-character Google App Password.")
+        if not cls.IMAP2_USER:
+            errors.append("IMAP2_USER is not set. Please provide your domain mail address in .env or config.py.")
+        if not cls.IMAP2_APP_PASSWORD:
+            errors.append("IMAP2_APP_PASSWORD is not set. Please provide a password.")
         return errors

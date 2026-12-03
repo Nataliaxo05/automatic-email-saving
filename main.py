@@ -47,26 +47,33 @@ def main():
     args = parser.parse_args()
 
     # Initialize State Manager
-    state_mgr = StateManager(
+    gmail_state_mgr = StateManager(
         state_file=Config.STATE_FILE_PATH,
         log_file=Config.LOG_FILE_PATH,
         first_run_hours=Config.FIRST_RUN_LOOKBACK_HOURS
     )
+    domain_state_mgr = StateManager(
+        state_file=Config.STATE2_FILE_PATH,
+        log_file=Config.LOG_FILE_PATH,
+        first_run_hours=Config.FIRST_RUN_LOOKBACK_HOURS,
+    )
 
     if args.reset_state:
-        if Config.STATE_FILE_PATH.exists():
-            Config.STATE_FILE_PATH.unlink()
-            print(f"State file {Config.STATE_FILE_PATH} has been deleted.")
-        state_mgr.load_state()
+        for sf in (Config.STATE_FILE_PATH, Config.STATE2_FILE_PATH):
+            if sf.exists():
+                sf.unlink()
+                print(f"State file {sf} has been deleted.")
+        gmail_state_mgr.load_state()
+        domain_state_mgr.load_state()
         print("State has been reset. Next run will treat as first connection (12h lookback).")
         return
 
     # Initialize Client Manager
-    client_mgr = ClientManager(clients_file=Config.CLIENTS_FILE_PATH, state_manager=state_mgr)
+    client_mgr = ClientManager(clients_file=Config.CLIENTS_FILE_PATH, state_manager=gmail_state_mgr)
 
     if args.check_config:
         print_banner()
-        check_configuration(client_mgr, state_mgr)
+        check_configuration(client_mgr, gmail_state_mgr)
         return
 
     # Validate mandatory credentials
@@ -86,29 +93,53 @@ def main():
     )
 
     # Initialize Gmail Fetcher
+    # Primary account (Gmail)
     fetcher = GmailAttachmentFetcher(
         client_manager=client_mgr,
         folder_manager=folder_mgr,
-        state_manager=state_mgr,
+        state_manager=gmail_state_mgr,
         imap_server=Config.IMAP_SERVER,
         imap_port=Config.IMAP_PORT,
         username=Config.GMAIL_USER,
         password=Config.GMAIL_APP_PASSWORD,
         only_unseen=Config.ONLY_UNSEEN,
         require_attachments=True,
-        font_path=Config.WINDOWS_FONT_PATH
+        font_path=Config.WINDOWS_FONT_PATH,
     )
-
-    state_mgr.logger.info("Starting email fetch cycle...")
+    gmail_state_mgr.logger.info("Starting primary email fetch cycle...")
     try:
         messages_count, attachments_count = fetcher.process_inbox()
-        state_mgr.logger.info(
-            f"Cycle finished successfully: {messages_count} emails processed, {attachments_count} attachments saved."
+        gmail_state_mgr.logger.info(
+            f"Primary cycle finished: {messages_count} emails processed, {attachments_count} attachments saved."
         )
     except Exception as e:
-        state_mgr.logger.error(f"Error during email fetch cycle: {e}", exc_info=True)
+        gmail_state_mgr.logger.error(f"Error during email fetch cycle: {e}", exc_info=True)
         sys.exit(1)
 
+    # Secondary account (e.g. CBA)
+    if Config.IMAP2_USER and Config.IMAP2_APP_PASSWORD:
+        fetcher2 = GmailAttachmentFetcher(
+            client_manager=client_mgr,
+            folder_manager=folder_mgr,
+            state_manager=domain_state_mgr,
+            imap_server=Config.IMAP2_SERVER,
+            imap_port=Config.IMAP2_PORT,
+            username=Config.IMAP2_USER,
+            password=Config.IMAP2_APP_PASSWORD,
+            only_unseen=Config.ONLY_UNSEEN,
+            require_attachments=True,
+            font_path=Config.WINDOWS_FONT_PATH,
+        )
+
+        domain_state_mgr.logger.info("Starting secondary email fetch cycle...")
+        try: 
+            messages2_count, attachments2_count = fetcher2.process_inbox()
+            domain_state_mgr.logger.info(
+                f"Secondary cycle finished: {messages2_count} emails processed, {attachments2_count} attachments saved."
+            )
+        except Exception as e:
+            domain_state_mgr.logger.error(f"Error during email fetch cycle: {e}", exc_info=True)
+            sys.exit(1)
 
 if __name__ == "__main__":
     main()
