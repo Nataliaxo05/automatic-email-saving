@@ -91,3 +91,34 @@ def test_find_client_by_sender(tmp_path: Path):
 
     client3 = manager.find_client_by_sender("stranger@unknown.org")
     assert client3 is None
+
+
+def test_client_manager_multiple_emails_per_cell(tmp_path: Path):
+    sm = _make_state_manager(tmp_path, "multi")
+    clients_file = tmp_path / "clients_multi.xlsx"
+    _write_clients_xlsx(
+        clients_file,
+        [
+            ["1234567890", "Jan Kowalski", "biuro@jan.pl; faktury@jan.pl, JAN@jan.pl", "Jan Sp. z o.o."],
+        ],
+    )
+
+    manager = ClientManager(clients_file, sm)
+    assert len(manager.get_all_clients()) == 3
+    assert manager.find_client_by_sender("biuro@jan.pl") is not None
+    assert manager.find_client_by_sender("faktury@jan.pl") is not None
+    assert manager.find_client_by_sender("jan@jan.pl") is not None
+
+
+def test_client_manager_missing_required_columns_logs_warning(tmp_path: Path):
+    sm = _make_state_manager(tmp_path, "badcols")
+    clients_file = tmp_path / "clients_bad_cols.xlsx"
+    _write_clients_xlsx(
+        clients_file,
+        [["1234567890", "Jan"]],
+        headers=["NIP", "Nazwa skrócona"],
+    )
+
+    manager = ClientManager(clients_file, sm)
+    assert manager.get_all_clients() == []
+    assert "Missing required columns" in sm.log_file.read_text(encoding="utf-8")

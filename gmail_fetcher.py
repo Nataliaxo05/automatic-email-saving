@@ -75,7 +75,7 @@ class GmailAttachmentFetcher:
         else:
             return f'(SINCE "{imap_date_str}")'
 
-    def process_inbox(self, imap_conn: Optional[imaplib.IMAP4_SSL] = None) -> Tuple[int, int]:
+    def process_inbox(self, imap_conn: Optional[imaplib.IMAP4] = None) -> Tuple[int, int]:
         """
         Main execution method:
         1. Queries IMAP for relevant messages since lookback time.
@@ -137,9 +137,9 @@ class GmailAttachmentFetcher:
                     else f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
                 )
 
-                # 1. Deduplication check via Message-ID
+                # 1. Deduplication check via Message-ID (or SHA-256 fallback)
                 if self.state_manager.is_message_processed(dedup_id):
-                    self.logger.debug(f"Skipping already processed Message-ID: {email_obj.message_id}")
+                    self.logger.debug(f"Skipping already processed message: {dedup_id}")
                     continue
                 
                 # 2. Check precise timestamp (IMAP SINCE is only day-accurate)
@@ -176,15 +176,20 @@ class GmailAttachmentFetcher:
                         f"Email from '{client.short_name}' has no attachments. Skipping saving per configuration."
                     )
                     # Mark processed so we don't re-evaluate
-                    if email_obj.message_id:
-                        self.state_manager.mark_message_processed(dedup_id)
+                    self.state_manager.mark_message_processed(dedup_id)
                     continue
 
-                # 5. Determine target monthly folder for this client
+                # 5. Determine target monthly folder inside existing client folder
                 target_month_folder = self.folder_manager.get_target_month_folder(
                     client=client,
                     ref_date=email_obj.date_sent
                 )
+                if target_month_folder is None:
+                    self.logger.warning(
+                        f"Client folder not found for '{client.short_name}' (NIP: {client.nip}) "
+                        f"in '{self.folder_manager.root_folder}'. Skipping saving attachments and PDF."
+                    )
+                    continue
 
                 # 6. Download attachments into target folder (plain structure)
                 saved_attachments = extract_and_save_attachments(
@@ -207,8 +212,7 @@ class GmailAttachmentFetcher:
                 )
 
                 # Record processed message
-                if email_obj.message_id:
-                    self.state_manager.mark_message_processed(dedup_id)
+                self.state_manager.mark_message_processed(dedup_id)
                 processed_emails_count += 1
 
         finally:

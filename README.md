@@ -1,42 +1,46 @@
-# Gmail Automatic Email & Attachment Saver
+# Automatic Email & Attachment Saver
 
-An automated Python solution that connects to Gmail via IMAP SSL, monitors incoming messages from registered clients, downloads email attachments to client-specific monthly folders, generates an archival PDF summary of each email and its attachments, and **guarantees that all touched emails remain marked as UNREAD (UNSEEN)** in Gmail.
+An automated Python solution that connects to **Gmail** and a **secondary custom-domain IMAP account** (SSL or STARTTLS), monitors incoming messages from registered clients, downloads email attachments into existing client folders organized by `<year>/<month>`, generates an archival PDF summary of each email and its attachments, and **guarantees that all touched emails remain marked as UNREAD (UNSEEN)**.
 
 ---
 
 ## Key Features
 
-1. **Client Management (`clients.py` / `clients.txt`)**
-   - Reads clients from a simple file format: `Name Surname; email address; NIP number`.
-   - Normalizes emails (case-insensitive) and NIP numbers.
-   - Ignores emails from unknown senders.
+1. **Dual IMAP Account Support (`config.py` / `gmail_fetcher.py` / `main.py`)**
+   - **Primary Account (Gmail)**: Connects via IMAP SSL (default `imap.gmail.com:993`) using `GMAIL_USER` and `GMAIL_APP_PASSWORD`, tracked in `state.json`.
+   - **Secondary Account (Custom Domain)**: Connects via IMAP SSL or STARTTLS on port `143` (with a 30s timeout) using `IMAP2_SERVER`, `IMAP2_PORT`, `IMAP2_USER`, and `IMAP2_APP_PASSWORD`, tracked separately in `state_cba.json` (`STATE2_FILE_NAME`).
 
-2. **Smart State Tracking & Gmail Audit Log (`state_manager.py`)**
-   - **First Run**: Automatically looks back **12 hours** for incoming emails.
-   - **Subsequent Runs**: Looks back to the `last_connection_time` combined with an immutable `Message-ID` deduplication ledger in `state.json`.
-   - **Connection Audit**: Maintains an ongoing human-readable log file (`email_saving.log`) recording every connection attempt, timestamp, number of messages processed, and attachments saved.
-   - *Why this design?* IMAP's native `SINCE` query only filters with calendar-day granularity. By pairing day-level IMAP filtering with exact second-level datetime comparison and `Message-ID` deduplication, the script guarantees **zero duplicate file downloads** and **zero missed emails** even during clock shifts or network retries.
+2. **Client Management from Excel (`clients.py` / `Firmy.xlsx`)**
+   - Reads clients from an `.xlsx` workbook (`Firmy.xlsx` by default, configurable via `CLIENTS_FILE_NAME`) with columns: `NIP`, `Nazwa skrócona`, `Adres email`, and optional `Nazwa Firmy`.
+   - Supports multiple email addresses in a single cell (separated by `;`, `,`, `|`, or whitespace), case-insensitive matching, and NIP normalization.
+   - Logs warnings for rows missing an email address and ignores emails from unknown senders.
 
-3. **Guaranteed UNREAD Status (`gmail_fetcher.py`)**
-   - Uses `BODY.PEEK[]` during message inspection to prevent IMAP from auto-marking emails as read.
+3. **Smart State Tracking & Audit Log (`state_manager.py`)**
+   - **First Run**: Automatically looks back **12 hours** (`FIRST_RUN_LOOKBACK_HOURS`) for incoming emails.
+   - **Subsequent Runs**: Looks back to `last_connection_time` combined with an immutable deduplication ledger per account (`state.json` and `state_cba.json`), using RFC 822 `Message-ID` headers with a `sha256` hash fallback when `Message-ID` is missing.
+   - **Connection Audit**: Records every connection attempt, timestamp, number of messages processed, and attachments saved in `email_saving.log`.
+   - *Why this design?* IMAP's native `SINCE` query only filters with calendar-day granularity. Pairing day-level IMAP filtering with exact timestamp comparison and `Message-ID` / `sha256` deduplication prevents duplicate downloads and missed emails.
+
+4. **Guaranteed UNREAD Status (`gmail_fetcher.py`)**
+   - Uses `BODY.PEEK[]` during message inspection so IMAP does not auto-mark emails as read.
    - Tracks every message ID touched during the fetch cycle.
-   - In the `finally` block, explicitly executes `STORE <id> -FLAGS (\Seen)` on every touched message ID so human operators see the emails as fresh and unread in their Gmail inbox.
+   - In the `finally` block, explicitly executes `STORE <id> -FLAGS (\Seen)` on every touched message ID so emails stay unread in the inbox.
 
-4. **Dynamic Folder Routing (`folder_manager.py`)**
-   - **Client Folder**: Uses regular expressions to scan the root shared directory for an existing folder containing the client's NIP (e.g. `Firma ABC - 1234567890` or `1234567890`). If no folder matches, it creates `{NIP}`.
-   - **Monthly Subfolder**:
-     - **1st to 20th of the month**: Files are routed to the **current month** folder (e.g. `11` for November).
-     - **21st to end of the month**: Files are routed to the **next month** folder (e.g. `12` for December, or `1` for January when in late December).
-     - Creates the month folder (`1`, `2`, ..., `12`) if it does not yet exist.
-   - **Flat Attachment Structure**: All attachments and the PDF summary are placed directly into the month subfolder without extra nested folders.
+5. **Dynamic Folder Routing (`folder_manager.py`)**
+   - **Existing Client Folder Only**: Uses regular expressions to scan `SHARED_FOLDER_ROOT` for an existing folder containing the client's NIP (e.g., `Firma ABC - 1234567890` or `1234567890`). **Never creates a new client folder** — if no matching client folder exists, the script logs a warning, skips saving for that email, and preserves its UNREAD status.
+   - **Year & Monthly Subfolder (`<client_folder>/<year>/<month>`)**:
+     - **1st to 20th (`MONTH_CUTOFF_DAY`)**: Routed to the **previous month** (e.g., Oct 1–20 -> `2026/9`; Jan 1–20 rolls back to `<year - 1>/12`, e.g., `2026/12`).
+     - **21st to end of the month**: Routed to the **current month and year** (e.g., Oct 21–31 -> `2026/10`).
+     - Reuses existing unpadded (`1`..`12`) or zero-padded (`01`..`12`) month folders; otherwise creates `<year>/<month>` inside the existing client folder.
+   - **Flat Attachment Structure**: All attachments and the PDF summary are placed directly into the `<year>/<month>` subfolder without extra nested folders.
 
-5. **Direct PDF Generation (`pdf_generator.py`)**
+6. **Direct PDF Generation (`pdf_generator.py`)**
    - Generated directly in Python using `fpdf2` immediately after parsing MIME attachments.
    - Named cleanly: `<YYYY-MM-DD_HH-MM-SS>_<Subject>.pdf`.
    - Contains: Header banner, Sender details, Client NIP, Subject, Date/Time, Message-ID, full email body text, and an **attachment summary table** listing original filenames, saved filenames, and file sizes.
    - Uses Windows TrueType fonts (`C:/Windows/Fonts/arial.ttf`) to support Polish diacritics (`ą, ć, ę, ł, ń, ó, ś, ź, ż`).
 
-6. **Automated Windows Task Scheduler Setup**
+7. **Automated Windows Task Scheduler Setup**
    - Includes `run_email_saving.bat` and `setup_task_scheduler.ps1` to schedule the script to run every 1 hour silently in the background.
 
 ---
@@ -46,15 +50,15 @@ An automated Python solution that connects to Gmail via IMAP SSL, monitors incom
 ```
 automatic-email-saving/
 ├── config.py                 # Central configuration loaded from .env or defaults
-├── clients.py                # Client class & ClientManager (file parsing & sender lookup)
-├── folder_manager.py         # Subfolder resolution by NIP (regex) & 20th-day cutoff logic
+├── clients.py                # Client class & ClientManager (.xlsx parsing & sender lookup)
+├── folder_manager.py         # Existing client folder lookup (NIP regex) & <year>/<month> routing
 ├── email_parser.py           # MIME decoding, plain text/HTML conversion & attachment extractor
 ├── pdf_generator.py          # PDF generator (fpdf2) with header, body & attachment summary
-├── state_manager.py          # State persistence (state.json) & audit connection logging
-├── gmail_fetcher.py          # IMAP SSL client, search, filter & STORE -FLAGS (\Seen) enforcement
-├── main.py                   # Main CLI entrypoint
-├── clients.txt               # Active clients list
-├── clients.txt.example       # Example clients file
+├── state_manager.py          # State persistence (state.json / state_cba.json) & audit logging
+├── gmail_fetcher.py          # IMAP SSL/STARTTLS client, search, filter & STORE -FLAGS (\Seen)
+├── main.py                   # Main CLI entrypoint (primary Gmail + secondary domain cycle)
+├── Firmy.xlsx                # Active clients workbook (NIP, Nazwa skrócona, Adres email, Nazwa Firmy)
+├── requirements.txt          # Python dependencies (fpdf2, python-dotenv, pytest, openpyxl)
 ├── .env.example              # Template environment variables
 ├── run_email_saving.bat      # Windows batch file for Task Scheduler
 ├── setup_task_scheduler.ps1  # Automated Task Scheduler registration script
@@ -64,7 +68,8 @@ automatic-email-saving/
     ├── test_email_parser.py
     ├── test_pdf_generator.py
     ├── test_state_manager.py
-    └── test_gmail_fetcher.py
+    ├── test_gmail_fetcher.py
+    └── test_main.py
 ```
 
 ---
@@ -72,54 +77,68 @@ automatic-email-saving/
 ## Quick Start & Setup
 
 ### 1. Requirements & Dependencies
-Ensure Python 3.10+ is installed. Initialize venv:
+Ensure Python 3.10+ is installed. Initialize a virtual environment:
 ```bash
-python -m venv .venv
-source .venv/bin/activate 
-# or on Windows
-.\.venv\Scripts\activate
+python -m venv venv
+# on Windows (PowerShell / cmd):
+.\venv\Scripts\activate
+# or on Linux/macOS:
+source venv/bin/activate
 ```
-Install dependancies 
+Install dependencies:
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. Configure Gmail (Google App Password)
-1. Enable **2-Step Verification** on your Google Account:
-   - Go to [Google Account Security](https://myaccount.google.com/security).
-2. Generate an **App Password**:
-   - Go to [Google App Passwords](https://myaccount.google.com/apppasswords).
-   - Enter an app name (e.g. `EmailSaver`) and click **Create**.
-   - Copy the 16-character generated password (e.g. `abcd efgh ijkl mnop`).
-3. Create a `.env` file from the template:
+### 2. Configure Email Accounts (`.env`)
+1. For Gmail, enable **2-Step Verification** on your Google Account ([Google Account Security](https://myaccount.google.com/security)) and generate an **App Password** ([Google App Passwords](https://myaccount.google.com/apppasswords)).
+2. Create a `.env` file from `.env.example`:
    ```bash
    cp .env.example .env
    ```
-4. Fill in your credentials and target folders in `.env`:
+3. Fill in credentials and paths in `.env`:
    ```env
+   # Primary Gmail account
    GMAIL_USER=your_email@gmail.com
    GMAIL_APP_PASSWORD=abcdefghijklmnop
+   IMAP_SERVER=imap.gmail.com
+   IMAP_PORT=993
+
+   # Secondary custom-domain account (optional in loop, validated in Config.validate)
+   IMAP2_SERVER=mail.yourdomain.pl
+   IMAP2_PORT=143
+   IMAP2_USER=biuro@yourdomain.pl
+   IMAP2_APP_PASSWORD=your_domain_password
+   STATE2_FILE_NAME=state_cba.json
+
+   # Storage & clients
    SHARED_FOLDER_ROOT=D:\automatic-email-saving\shared_folder
+   CLIENTS_FILE_NAME=Firmy.xlsx
    ONLY_UNSEEN=True
+   MONTH_CUTOFF_DAY=20
    ```
 
-### 3. Add Clients to `clients.txt`
-In `clients.txt`, list your clients with the structure:
-`Name Surname; email address; NIP number`
-```text
-Jan Kowalski; jan.kowalski@example.com; 1234567890
-Anna Nowak; anna.nowak@firma.pl; 9876543210
-```
+### 3. Prepare Clients Workbook (`Firmy.xlsx`)
+Ensure `Firmy.xlsx` contains a header row with at least:
+- `NIP`
+- `Nazwa skrócona`
+- `Adres email` (supports one or multiple addresses separated by `;`, `,`, `|`, or spaces)
+- `Nazwa Firmy` (optional)
+
+Also make sure each client already has a folder under `SHARED_FOLDER_ROOT` whose name includes their NIP (e.g., `Firma ABC - 1234567890`). The script will add `<year>/<month>` subfolders inside existing client folders, and will never create new client folders automatically.
 
 ### 4. Verify Configuration
-Run:
 ```bash
 python main.py --check-config
 ```
-This displays all loaded settings and parsed clients without connecting to Gmail.
+Displays loaded primary/secondary settings and parsed clients without connecting to IMAP.
+
+To reset both state files (`state.json` and `state_cba.json`) and trigger a fresh 12-hour lookback on the next run:
+```bash
+python main.py --reset-state
+```
 
 ### 5. Run the Tests
-You do not need to share or expose your real Gmail account for testing. The project includes comprehensive unit tests with a mock IMAP server:
 ```bash
 python -m pytest -v
 ```
@@ -158,14 +177,11 @@ This registers a task named `GmailAutomaticEmailSaver` that executes `run_email_
 
 ---
 
-## Answering the Design Question: Log Timestamp vs. Last Read Email Data
+## Design Note: Log Timestamp vs. Last Read Email Data
 
-> **User Question:** *"reading from the log file the last time it connected and reading emails starting from that time (all the newest mail) or in the log maybe some data of the last read email - I do not know which is better (not easier!!)"*
-
-**Why combining BOTH is strictly the best and safest approach:**
-1. **Relying solely on a connection timestamp** has an inherent flaw: IMAP `SEARCH SINCE` only filters by *calendar day* (not hours or minutes), and email server arrival clocks can vary by a few seconds. If an email arrives right at the cutoff second, relying only on timestamps could either skip it or process it twice if the window overlaps.
-2. **Relying solely on message sequence numbers or UIDs** is risky because sequence numbers change whenever emails are deleted or moved, and IMAP `UIDVALIDITY` can change if mailboxes are rebuilt.
-3. **The Robust Production Approach Implemented Here**:
-   - `state.json` stores the **exact `last_connection_time`** timestamp AND a set of **`processed_ids`** (RFC 822 `Message-ID` headers).
-   - On each run, the IMAP query retrieves emails from the target date window, Python precisely filters emails newer than `last_connection_time`, and checks them against `processed_ids`.
-   - Result: 100% guarantee that **no email is missed** and **no duplicate attachment or PDF is ever created**, even if the script is manually triggered multiple times within the same hour!
+**Why combining BOTH is the safest approach:**
+1. **Relying solely on a connection timestamp** has an inherent flaw: IMAP `SEARCH SINCE` only filters by *calendar day* (not hours or minutes), and email server arrival clocks can vary by a few seconds.
+2. **Relying solely on message sequence numbers or UIDs** is risky because sequence numbers shift when emails are deleted or moved, and IMAP `UIDVALIDITY` can change if mailboxes are rebuilt.
+3. **Implementation**:
+   - Each account's state file (`state.json` / `state_cba.json`) stores the exact `last_connection_time` timestamp and a set of `processed_ids` (`Message-ID` or `sha256` fallback).
+   - On each run, the IMAP query retrieves emails from the target date window, Python filters emails newer than `last_connection_time`, and checks them against `processed_ids`.

@@ -26,7 +26,7 @@ class Config:
 
     # Second domain Connection Details
     # IMAP server and port for domain mail
-    IMAP2_SERVER: str = os.getenv("IMAP2_SERVER", "imap.gmail.com")
+    IMAP2_SERVER: str = os.getenv("IMAP2_SERVER", "mail.cba.pl")
     IMAP2_PORT: int = int(os.getenv("IMAP2_PORT", "993"))
     
     # Gmail account email address (e.g., your_email@gmail.com)
@@ -34,7 +34,7 @@ class Config:
     
     # 16-character Google App Password (requires 2-Step Verification)
     # Format: "abcd efgh ijkl mnop" or "abcdefghijklmnop"
-    IMAP2_APP_PASSWORD: str = os.getenv("IMAP2_APP_PASSWORD", "").replace(" ", "")
+    IMAP2_APP_PASSWORD: str = os.getenv("IMAP2_APP_PASSWORD", "")
 
     # Mail filter configuration
     # ONLY_UNSEEN: True to only search unread (UNSEEN) emails, False to search all incoming emails in the time window

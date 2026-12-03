@@ -24,12 +24,15 @@ def check_configuration(client_mgr: ClientManager, state_mgr: StateManager):
     print("Configuration Summary:")
     print(f" - Gmail User:            {Config.GMAIL_USER or '[NOT SET]'}")
     print(f" - IMAP Server:           {Config.IMAP_SERVER}:{Config.IMAP_PORT}")
+    print(f" - Domain Mail User:      {Config.IMAP2_USER or '[NOT SET]'}")
+    print(f" - Domain IMAP Server:    {Config.IMAP2_SERVER}:{Config.IMAP2_PORT}")
     print(f" - Only Unseen Emails:    {Config.ONLY_UNSEEN}")
     print(f" - First Run Lookback:    {Config.FIRST_RUN_LOOKBACK_HOURS} hours")
     print(f" - Month Cutoff Day:      {Config.MONTH_CUTOFF_DAY}")
     print(f" - Shared Folder Root:    {Config.SHARED_FOLDER_ROOT}")
     print(f" - Clients File:          {Config.CLIENTS_FILE_PATH}")
-    print(f" - State File:            {Config.STATE_FILE_PATH}")
+    print(f" - State File (Primary):  {Config.STATE_FILE_PATH}")
+    print(f" - State File (Domain):   {Config.STATE2_FILE_PATH}")
     print(f" - Log File:              {Config.LOG_FILE_PATH}")
     print()
 
@@ -43,7 +46,7 @@ def check_configuration(client_mgr: ClientManager, state_mgr: StateManager):
 def main():
     parser = argparse.ArgumentParser(description="Automatic Gmail Attachment Downloader & PDF Archiver")
     parser.add_argument("--check-config", action="store_true", help="Display loaded configuration and clients list")
-    parser.add_argument("--reset-state", action="store_true", help="Reset state.json to start fresh (e.g. 12h lookback)")
+    parser.add_argument("--reset-state", action="store_true", help="Reset state files to start fresh (e.g. 12h lookback)")
     args = parser.parse_args()
 
     # Initialize State Manager

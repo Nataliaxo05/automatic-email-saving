@@ -1,13 +1,12 @@
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
-from clients import Client
 from typing import Optional, Tuple
+from clients import Client
 
 
 class FolderManager:
-    """Manages directory lookup and creation for clients and monthly attachment storage."""
+    """Manages directory lookup for existing client folders and creation of year/month storage."""
 
     def __init__(self, root_folder: Path, cutoff_day: int = 20):
         self.root_folder = Path(root_folder)
@@ -59,29 +58,17 @@ class FolderManager:
 
         return None
 
-    def get_or_create_client_folder(self, client: Client) -> Path:
+    def get_target_month_folder(self, client: Client, ref_date: Optional[datetime] = None) -> Optional[Path]:
         """
-        Returns the client folder if found by NIP regex, or creates a new one
-        using the client's NIP if none exists.
+        Resolves an existing client folder by NIP and creates (or reuses) the target
+        <year>/<month> folder inside it (e.g. '2026/11', recognizing zero-padded '01'..'12').
+        Returns None without creating any folder if no matching client folder exists.
         """
-        existing_folder = self.find_client_subfolder(client)
-        if existing_folder is not None:
-            return existing_folder
+        client_folder = self.find_client_subfolder(client)
+        if client_folder is None:
+            return None
 
-        # If not found, create a new subfolder using the client's NIP
-        folder_name = client.clean_nip if client.clean_nip else client.nip
-        new_folder = self.root_folder / folder_name
-        new_folder.mkdir(parents=True, exist_ok=True)
-        return new_folder
-
-    def get_target_month_folder(self, client: Client, ref_date: Optional[datetime] = None) -> Path:
-        """
-        Resolves or creates the target month folder (e.g. '1', '2', ..., '11', '12')
-        inside the client's folder. Also recognizes existing zero-padded folders like '01'.
-        """
-        client_folder = self.get_or_create_client_folder(client)
         target_year, target_month = self.calculate_target_year_month(ref_date)
-
         year_folder = client_folder / str(target_year)
 
         candidate_names = [str(target_month), f"{target_month:02d}"]
@@ -91,7 +78,7 @@ class FolderManager:
             if candidate_path.is_dir():
                 return candidate_path
 
-        # By default create <client_folder>/<year>/<month> with standard integer string name ('1'..'12')
+        # Create <client_folder>/<year>/<month> with standard integer string name ('1'..'12')
         target_path = year_folder / str(target_month)
         target_path.mkdir(parents=True, exist_ok=True)
         return target_path
