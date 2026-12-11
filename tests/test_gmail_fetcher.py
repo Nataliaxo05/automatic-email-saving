@@ -32,8 +32,9 @@ def _setup_fetcher_env(tmp_path: Path, create_client_folder: bool = True):
     shared_root = tmp_path / "shared"
     shared_root.mkdir()
     client_folder = shared_root / "Jan Kowalski - 1234567890"
+    docs_folder = client_folder / "03 Dokumenty księgowe"
     if create_client_folder:
-        client_folder.mkdir()
+        docs_folder.mkdir(parents=True)
 
     folder_mgr = FolderManager(root_folder=shared_root, cutoff_day=20)
     fetcher = GmailAttachmentFetcher(
@@ -47,11 +48,11 @@ def _setup_fetcher_env(tmp_path: Path, create_client_folder: bool = True):
         only_unseen=True,
         require_attachments=True,
     )
-    return fetcher, state_mgr, folder_mgr, shared_root, client_folder
+    return fetcher, state_mgr, folder_mgr, shared_root, docs_folder
 
 
 def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
-    fetcher, state_mgr, folder_mgr, shared_root, client_folder = _setup_fetcher_env(
+    fetcher, state_mgr, folder_mgr, shared_root, docs_folder = _setup_fetcher_env(
         tmp_path, create_client_folder=True
     )
 
@@ -100,9 +101,9 @@ def test_gmail_fetcher_with_mock_imap(tmp_path: Path):
     mock_imap.store.assert_any_call(b"1", "-FLAGS", "\\Seen")
     mock_imap.store.assert_any_call(b"2", "-FLAGS", "\\Seen")
 
-    # Check that year and month subfolders were created inside the existing client folder
+    # Check that year and month subfolders were created inside the accounting docs subfolder
     expected_year, expected_month = folder_mgr.calculate_target_year_month(msg1_date)
-    expected_month_folder = client_folder / str(expected_year) / str(expected_month)
+    expected_month_folder = docs_folder / str(expected_year) / str(expected_month)
 
     assert expected_month_folder.exists()
     assert (expected_month_folder / "faktura.pdf").exists()

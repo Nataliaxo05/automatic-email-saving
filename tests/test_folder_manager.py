@@ -60,38 +60,79 @@ def test_get_target_month_folder_returns_none_when_client_folder_missing(tmp_pat
     assert list(tmp_path.iterdir()) == []
 
 
+def test_find_accounting_docs_subfolder_variants(tmp_path: Path):
+    fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
+    client = Client(short_name="Jan", email="jan@example.com", nip="1234567890")
+
+    variants = [
+        "Dokumenty księgowe",
+        "dokumenty Ksiegowe",
+        "dokumenty ksiegowe",
+        "03 Dokumenty księgowe",
+        "03. Dokumenty Ksiegowe",
+    ]
+
+    for idx, folder_name in enumerate(variants):
+        case_root = tmp_path / f"case_{idx}"
+        client_folder = case_root / "Firma Jan - 1234567890"
+        (client_folder / "01 Umowy").mkdir(parents=True)
+        (client_folder / "02 Dokumenty kadrowe").mkdir()
+        docs_folder = client_folder / folder_name
+        docs_folder.mkdir()
+
+        case_fm = FolderManager(root_folder=case_root, cutoff_day=20)
+        assert case_fm.find_accounting_docs_subfolder(client_folder) == docs_folder
+
+        month_path = case_fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 25))
+        assert month_path == docs_folder / "2026" / "10"
+        assert month_path.is_dir()
+
+
+def test_get_target_month_folder_returns_none_when_docs_subfolder_missing(tmp_path: Path):
+    fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
+    client_folder = tmp_path / "Firma Jan - 1234567890"
+    (client_folder / "01 Umowy").mkdir(parents=True)
+    client = Client(short_name="Jan", email="jan@example.com", nip="1234567890")
+
+    result = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 15))
+    assert result is None
+    assert not (client_folder / "2026").exists()
+
+
 def test_get_target_month_folder_creates_year_and_month_path(tmp_path: Path):
     fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
     client_folder = tmp_path / "Firma Jan - 1234567890"
-    client_folder.mkdir()
+    docs_folder = client_folder / "03 Dokumenty księgowe"
+    docs_folder.mkdir(parents=True)
     client = Client(short_name="Jan", email="jan@example.com", nip="1234567890")
 
-    # 15th Oct 2026 (<= 20th) -> <client_folder>/2026/9
+    # 15th Oct 2026 (<= 20th) -> <client_folder>/<docs_folder>/2026/9
     folder_oct15 = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 15))
     assert folder_oct15 is not None
     assert folder_oct15.exists()
-    assert folder_oct15 == client_folder / "2026" / "9"
+    assert folder_oct15 == docs_folder / "2026" / "9"
 
-    # 25th Oct 2026 (> 20th) -> <client_folder>/2026/10
+    # 25th Oct 2026 (> 20th) -> <client_folder>/<docs_folder>/2026/10
     folder_oct25 = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 25))
     assert folder_oct25 is not None
     assert folder_oct25.exists()
-    assert folder_oct25 == client_folder / "2026" / "10"
+    assert folder_oct25 == docs_folder / "2026" / "10"
 
-    # 10th Jan 2027 (<= 20th) -> <client_folder>/2026/12
+    # 10th Jan 2027 (<= 20th) -> <client_folder>/<docs_folder>/2026/12
     folder_jan10 = fm.get_target_month_folder(client, ref_date=datetime(2027, 1, 10))
     assert folder_jan10 is not None
     assert folder_jan10.exists()
-    assert folder_jan10 == client_folder / "2026" / "12"
+    assert folder_jan10 == docs_folder / "2026" / "12"
 
 
 def test_get_target_month_folder_reuses_zero_padded_month_folder(tmp_path: Path):
     fm = FolderManager(root_folder=tmp_path, cutoff_day=20)
     client_folder = tmp_path / "1234567890"
-    padded_month = client_folder / "2026" / "09"
+    docs_folder = client_folder / "dokumenty Ksiegowe"
+    padded_month = docs_folder / "2026" / "09"
     padded_month.mkdir(parents=True)
     client = Client(short_name="Jan", email="jan@example.com", nip="1234567890")
 
     resolved = fm.get_target_month_folder(client, ref_date=datetime(2026, 10, 15))
     assert resolved == padded_month
-    assert not (client_folder / "2026" / "9").exists()
+    assert not (docs_folder / "2026" / "9").exists()

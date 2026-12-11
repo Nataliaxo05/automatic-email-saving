@@ -95,7 +95,7 @@ def generate_email_pdf(
     pdf.set_xy(pdf.l_margin + 2, pdf.get_y() + 1)
     pdf.set_font(font, style="B", size=11)
     pdf.set_text_color(30, 41, 59)
-    pdf.cell(epw - 4, 6, clean_text_for_pdf("EMAIL ARCHIVE RECORD", unicode_mode),
+    pdf.cell(epw - 4, 6, clean_text_for_pdf("REKORD POBRANYCH ZAŁĄCZNIKÓW Z EMAILA", unicode_mode),
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.ln(5)
@@ -116,12 +116,12 @@ def generate_email_pdf(
         pdf.multi_cell(val_width, 5, clean_text_for_pdf(value, unicode_mode),
                        new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    add_meta_line("Date & Time:", dt_display)
-    add_meta_line("From:", email_data.sender_header or email_data.sender_email)
+    add_meta_line("Data i czas:", dt_display)
+    add_meta_line("Od:", email_data.sender_header or email_data.sender_email)
     if client:
-        add_meta_line("Client Name:", client.short_name)
-        add_meta_line("Client NIP:", client.nip)
-    add_meta_line("Subject:", email_data.subject)
+        add_meta_line("Nazwa klienta:", client.short_name)
+        add_meta_line("NIP klienta:", client.nip)
+    add_meta_line("Temat:", email_data.subject)
     if email_data.message_id:
         add_meta_line("Message-ID:", email_data.message_id)
 
@@ -136,7 +136,7 @@ def generate_email_pdf(
     # --- Email Body Section ---
     pdf.set_font(font, style="B", size=10)
     pdf.set_text_color(30, 41, 59)
-    pdf.cell(epw, 6, clean_text_for_pdf("Message Content:", unicode_mode),
+    pdf.cell(epw, 6, clean_text_for_pdf("Treść wiadomości:", unicode_mode),
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2)
 
@@ -156,7 +156,7 @@ def generate_email_pdf(
     pdf.set_font(font, style="B", size=10)
     pdf.set_text_color(30, 41, 59)
     attach_count = len(attachments)
-    header_text = f"Attachments Downloaded ({attach_count}):"
+    header_text = f"Pobrane Załączniki ({attach_count}):"
     pdf.cell(epw, 6, clean_text_for_pdf(header_text, unicode_mode),
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2)
@@ -164,7 +164,7 @@ def generate_email_pdf(
     if attach_count == 0:
         pdf.set_font(font, style="", size=9)
         pdf.set_text_color(100, 116, 139)
-        pdf.cell(epw, 5, clean_text_for_pdf("No file attachments accompanied this email.", unicode_mode),
+        pdf.cell(epw, 5, clean_text_for_pdf("Brak załączników w tej wiadomości .", unicode_mode),
                  new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     else:
         pdf.set_font(font, style="", size=9)
@@ -172,8 +172,8 @@ def generate_email_pdf(
             size_kb = max(1, round(att.size_bytes / 1024))
             pdf.set_text_color(15, 23, 42)
             item_text = (
-                f"{idx}. Original Title: '{att.original_filename}' -> "
-                f"Saved as: '{att.saved_filename}' ({size_kb} KB)"
+                f"{idx}. Oryginalny tutuł: '{att.original_filename}' -> "
+                f"Zapisany jako: '{att.saved_filename}' ({size_kb} KB)"
             )
             pdf.multi_cell(epw, 5, clean_text_for_pdf(item_text, unicode_mode),
                            new_x=XPos.LMARGIN, new_y=YPos.NEXT)

@@ -38,11 +38,11 @@ class Config:
 
     # Mail filter configuration
     # ONLY_UNSEEN: True to only search unread (UNSEEN) emails, False to search all incoming emails in the time window
-    ONLY_UNSEEN: bool = os.getenv("ONLY_UNSEEN", "True").lower() in ("true", "1", "yes")
+    ONLY_UNSEEN: bool = os.getenv("ONLY_UNSEEN", "False").lower() in ("false", "0", "no")
 
     # Time window configuration
-    # If it is the first time connecting (no previous log/state), look back this many hours (default: 12)
-    FIRST_RUN_LOOKBACK_HOURS: int = int(os.getenv("FIRST_RUN_LOOKBACK_HOURS", "12"))
+    # If it is the first time connecting (no previous log/state), look back this many hours (default: 48)
+    FIRST_RUN_LOOKBACK_HOURS: int = int(os.getenv("FIRST_RUN_LOOKBACK_HOURS", "48"))
 
     # Folder & Path settings
     # Root path for shared folder where client folders and attachments reside
@@ -60,9 +60,9 @@ class Config:
 
     # Business Rules
     # Cutoff day of the month for folder assignment:
-    # 1st to 20th -> Current month (e.g. 11 for November)
-    # After 20th (21st to end of month) -> Next month (e.g. 12 for December)
-    MONTH_CUTOFF_DAY: int = int(os.getenv("MONTH_CUTOFF_DAY", "20"))
+    # 1st to 20th -> last month (e.g. 10 for November)
+    # After 20th (21st to end of month) -> current month (e.g. 11 for November)
+    MONTH_CUTOFF_DAY: int = int(os.getenv("MONTH_CUTOFF_DAY", "10"))
 
     # Unicode font path for PDF generation (supports Polish characters ąćęłńóśźż)
     # Defaults to Windows Arial font if available

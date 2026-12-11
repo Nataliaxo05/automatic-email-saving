@@ -186,8 +186,9 @@ class GmailAttachmentFetcher:
                 )
                 if target_month_folder is None:
                     self.logger.warning(
-                        f"Client folder not found for '{client.short_name}' (NIP: {client.nip}) "
-                        f"in '{self.folder_manager.root_folder}'. Skipping saving attachments and PDF."
+                        f"Target folder (client NIP folder or 'Dokumenty ksi*' subfolder) not found for "
+                        f"'{client.short_name}' (NIP: {client.nip}) in '{self.folder_manager.root_folder}'. "
+                        f"Skipping saving attachments and PDF."
                     )
                     continue
 
