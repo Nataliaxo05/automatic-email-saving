@@ -205,3 +205,123 @@ def test_gmail_fetcher_connect_starttls_and_ssl(tmp_path: Path, monkeypatch):
     assert fake_ssl_cls.call_args.kwargs["timeout"] == 30
     fake_ssl_inst.login.assert_called_once_with("user@gmail.com", "dummy_password")
     fake_ssl_inst.select.assert_called_once_with("INBOX")
+
+
+def _build_client_email(subject: str, message_id: str, sender: str = "Jan Kowalski <jan@example.com>",
+                       body: str = "Tresc wiadomosci...", filename: str = "faktura.pdf") -> bytes:
+    msg_date = datetime.now(timezone.utc) - timedelta(minutes=30)
+    msg = MIMEMultipart()
+    msg["From"] = sender
+    msg["Subject"] = subject
+    msg["Message-ID"] = message_id
+    msg["Date"] = format_datetime(msg_date)
+    msg.attach(MIMEText(body, "plain"))
+    if filename:
+        att = MIMEApplication(b"Mock PDF Content", _subtype="pdf")
+        att.add_header("Content-Disposition", "attachment", filename=filename)
+        msg.attach(att)
+    return msg.as_bytes()
+
+
+def test_gmail_fetcher_preserves_seen_and_unseen_states_when_only_unseen_false(tmp_path: Path):
+    fetcher, state_mgr, folder_mgr, _, docs_folder = _setup_fetcher_env(
+        tmp_path, create_client_folder=True
+    )
+    fetcher.only_unseen = False
+
+    raw_1 = _build_client_email("Faktura 1 (read)", "<seen-001@example.com>", filename="f1.pdf")
+    raw_2 = _build_client_email("Faktura 2 (unread)", "<unseen-002@example.com>", filename="f2.pdf")
+    raw_3 = _build_client_email("Newsletter", "<spam-003@random.com>", sender="Spam <spam@random.com>", filename=None)
+    raw_4 = _build_client_email("Faktura 4 (trailing unread)", "<unseen-004@example.com>", filename="f4.pdf")
+    raw_5 = _build_client_email("Faktura 5 (trailing read)", "<seen-005@example.com>", filename="f5.pdf")
+
+    mock_imap = MagicMock()
+    mock_imap.search.return_value = ("OK", [b"1 2 3 4 5"])
+
+    def mock_fetch(msg_id, spec):
+        assert spec == "(FLAGS BODY.PEEK[])"
+        responses = {
+            b"1": [(b"1 (FLAGS (\\Seen) BODY[] {100}", raw_1), b")"],
+            b"2": [(b"2 (FLAGS () BODY[] {100}", raw_2), b")"],
+            b"3": [(b"3 (FLAGS (\\Seen \\Flagged) BODY[] {100}", raw_3), b")"],
+            b"4": [(b"4 (BODY[] {100}", raw_4), b" FLAGS ())"],
+            b"5": [(b"5 (BODY[] {100}", raw_5), b" FLAGS (\\Seen))"],
+        }
+        return ("OK", responses[msg_id])
+
+    mock_imap.fetch.side_effect = mock_fetch
+
+    processed_count, attachments_count = fetcher.process_inbox(imap_conn=mock_imap)
+
+    # Search criteria should NOT filter by UNSEEN when only_unseen=False
+    search_criteria = mock_imap.search.call_args.args[1]
+    assert search_criteria.startswith('(SINCE "')
+    assert "UNSEEN" not in search_criteria
+
+    # Messages 1, 2, 4, 5 are from registered client with attachments
+    assert processed_count == 4
+    assert attachments_count == 4
+
+    assert fetcher.initial_seen_states == {
+        b"1": True,
+        b"2": False,
+        b"3": True,
+        b"4": False,
+        b"5": True,
+    }
+
+    assert mock_imap.store.call_count == 5
+    mock_imap.store.assert_any_call(b"1", "+FLAGS", "\\Seen")
+    mock_imap.store.assert_any_call(b"2", "-FLAGS", "\\Seen")
+    mock_imap.store.assert_any_call(b"3", "+FLAGS", "\\Seen")
+    mock_imap.store.assert_any_call(b"4", "-FLAGS", "\\Seen")
+    mock_imap.store.assert_any_call(b"5", "+FLAGS", "\\Seen")
+
+    expected_year, expected_month = folder_mgr.calculate_target_year_month(datetime.now(timezone.utc))
+    expected_month_folder = docs_folder / str(expected_year) / str(expected_month)
+    for fname in ("f1.pdf", "f2.pdf", "f4.pdf", "f5.pdf"):
+        assert (expected_month_folder / fname).exists()
+
+
+def test_gmail_fetcher_fallback_flags_fetch_when_missing_in_body_fetch(tmp_path: Path):
+    fetcher, _, _, _, _ = _setup_fetcher_env(tmp_path, create_client_folder=True)
+    fetcher.only_unseen = False
+
+    raw_1 = _build_client_email("Faktura fallback", "<fallback-001@example.com>", filename="fb.pdf")
+    mock_imap = MagicMock()
+    mock_imap.search.return_value = ("OK", [b"1"])
+
+    def mock_fetch(msg_id, spec):
+        if spec == "(FLAGS BODY.PEEK[])":
+            return ("OK", [(b"1", raw_1)])
+        if spec == "(FLAGS)":
+            return ("OK", [b"1 (FLAGS (\\Seen))"])
+        return ("NO", [])
+
+    mock_imap.fetch.side_effect = mock_fetch
+
+    processed_count, attachments_count = fetcher.process_inbox(imap_conn=mock_imap)
+
+    assert (processed_count, attachments_count) == (1, 1)
+    assert mock_imap.fetch.call_count == 2
+    mock_imap.store.assert_called_once_with(b"1", "+FLAGS", "\\Seen")
+
+
+def test_gmail_fetcher_body_containing_flags_seen_not_misread(tmp_path: Path):
+    fetcher, _, _, _, _ = _setup_fetcher_env(tmp_path, create_client_folder=True)
+    fetcher.only_unseen = False
+
+    raw_1 = _build_client_email(
+        "Body test",
+        "<body-flags-001@example.com>",
+        body="Example text: FLAGS (\\Seen) inside body",
+        filename="b1.pdf",
+    )
+    mock_imap = MagicMock()
+    mock_imap.search.return_value = ("OK", [b"1"])
+    mock_imap.fetch.return_value = ("OK", [(b"1 (FLAGS () BODY[] {100}", raw_1), b")"])
+
+    processed_count, attachments_count = fetcher.process_inbox(imap_conn=mock_imap)
+
+    assert (processed_count, attachments_count) == (1, 1)
+    mock_imap.store.assert_called_once_with(b"1", "-FLAGS", "\\Seen")
