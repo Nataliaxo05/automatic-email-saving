@@ -8,6 +8,14 @@ BASE_DIR = Path(__file__).resolve().parent
 # Load .env file if present
 load_dotenv(BASE_DIR / ".env")
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    """Parse a boolean environment variable, returning default if unset."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("true", "1", "yes")
+
+
 class Config:
     """Central configuration for the automatic email saving script."""
 
@@ -38,7 +46,7 @@ class Config:
 
     # Mail filter configuration
     # ONLY_UNSEEN: True to only search unread (UNSEEN) emails, False to search all incoming emails in the time window
-    ONLY_UNSEEN: bool = os.getenv("ONLY_UNSEEN", "False").lower() in ("false", "0", "no")
+    ONLY_UNSEEN: bool = _env_bool("ONLY_UNSEEN", default=False)
 
     # Time window configuration
     # If it is the first time connecting (no previous log/state), look back this many hours (default: 48)

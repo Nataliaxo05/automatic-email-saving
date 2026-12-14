@@ -96,3 +96,21 @@ def test_main_reset_state_deletes_both_state_files(tmp_path: Path, monkeypatch):
 
     assert not Config.STATE_FILE_PATH.exists()
     assert not Config.STATE2_FILE_PATH.exists()
+
+
+def test_config_only_unseen_env_parsing(monkeypatch):
+    import config as cfg
+
+    monkeypatch.delenv("ONLY_UNSEEN", raising=False)
+    assert cfg._env_bool("ONLY_UNSEEN", default=False) is False
+
+    for false_val in ("False", "false", "0", "no", " FALSE "):
+        monkeypatch.setenv("ONLY_UNSEEN", false_val)
+        assert cfg._env_bool("ONLY_UNSEEN", default=False) is False
+
+    for true_val in ("True", "true", "1", "yes", " TRUE "):
+        monkeypatch.setenv("ONLY_UNSEEN", true_val)
+        assert cfg._env_bool("ONLY_UNSEEN", default=False) is True
+
+    # Verify the loaded Config.ONLY_UNSEEN reflects .env (False by default)
+    assert Config.ONLY_UNSEEN is False

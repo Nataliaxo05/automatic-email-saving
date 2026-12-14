@@ -18,8 +18,8 @@ if exist "venv\Scripts\python.exe" (
     set "PYTHON_EXE=python"
 )
 
-:: Execute Python script
-"%PYTHON_EXE%" main.py >> email_saving.log 2>&1
+:: Execute Python script (redirect to separate runner log so cmd.exe does not lock email_saving.log)
+"%PYTHON_EXE%" main.py >> task_runner.log 2>&1
 set "EXIT_CODE=%ERRORLEVEL%"
 
 popd

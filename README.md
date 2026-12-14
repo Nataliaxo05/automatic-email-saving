@@ -1,6 +1,6 @@
 # Automatic Email & Attachment Saver
 
-An automated Python solution that connects to **Gmail** and a **secondary custom-domain IMAP account** (SSL or STARTTLS), monitors incoming messages from registered clients, downloads email attachments into existing client folders organized by `<year>/<month>`, generates an archival PDF summary of each email and its attachments, and **guarantees that all touched emails remain marked as UNREAD (UNSEEN)**.
+An automated Python solution that connects to **Gmail** and a **secondary custom-domain IMAP account** (SSL or STARTTLS), monitors incoming messages from registered clients, downloads email attachments into existing client folders organized by `<year>/<month>`, generates an archival PDF summary of each email and its attachments, and **preserves each touched email's original read/unread (`\Seen`/`UNSEEN`) state**.
 
 ---
 
@@ -21,13 +21,13 @@ An automated Python solution that connects to **Gmail** and a **secondary custom
    - **Connection Audit**: Records every connection attempt, timestamp, number of messages processed, and attachments saved in `email_saving.log`.
    - *Why this design?* IMAP's native `SINCE` query only filters with calendar-day granularity. Pairing day-level IMAP filtering with exact timestamp comparison and `Message-ID` / `sha256` deduplication prevents duplicate downloads and missed emails.
 
-4. **Guaranteed UNREAD Status (`gmail_fetcher.py`)**
-   - Uses `BODY.PEEK[]` during message inspection so IMAP does not auto-mark emails as read.
-   - Tracks every message ID touched during the fetch cycle.
-   - In the `finally` block, explicitly executes `STORE <id> -FLAGS (\Seen)` on every touched message ID so emails stay unread in the inbox.
+4. **Original Read/Unread Status Preservation (`gmail_fetcher.py`)**
+   - Uses `(FLAGS BODY.PEEK[])` during message inspection so IMAP does not auto-mark emails as read while capturing each message's initial `\Seen` flag.
+   - Tracks every message ID touched during the fetch cycle along with whether it was already read or unread.
+   - In the `finally` block, restores every touched message to its original state (`+FLAGS (\Seen)` if it was already read by a human, `-FLAGS (\Seen)` if it was unseen).
 
 5. **Dynamic Folder Routing (`folder_manager.py`)**
-   - **Existing Client Folder Only**: Uses regular expressions to scan `SHARED_FOLDER_ROOT` for an existing folder containing the client's NIP (e.g., `Firma ABC - 1234567890` or `1234567890`). **Never creates a new client folder** — if no matching client folder exists, the script logs a warning, skips saving for that email, and preserves its UNREAD status.
+   - **Existing Client Folder Only**: Uses regular expressions to scan `SHARED_FOLDER_ROOT` for an existing folder containing the client's NIP (e.g., `Firma ABC - 1234567890` or `1234567890`). **Never creates a new client folder** — if no matching client folder exists, the script logs a warning, skips saving for that email, and preserves its read/unread status.
    - **Year & Monthly Subfolder (`<client_folder>/<year>/<month>`)**:
      - **1st to 20th (`MONTH_CUTOFF_DAY`)**: Routed to the **previous month** (e.g., Oct 1–20 -> `2026/9`; Jan 1–20 rolls back to `<year - 1>/12`, e.g., `2026/12`).
      - **21st to end of the month**: Routed to the **current month and year** (e.g., Oct 21–31 -> `2026/10`).
@@ -55,7 +55,7 @@ automatic-email-saving/
 ├── email_parser.py           # MIME decoding, plain text/HTML conversion & attachment extractor
 ├── pdf_generator.py          # PDF generator (fpdf2) with header, body & attachment summary
 ├── state_manager.py          # State persistence (state.json / state_cba.json) & audit logging
-├── gmail_fetcher.py          # IMAP SSL/STARTTLS client, search, filter & STORE -FLAGS (\Seen)
+├── gmail_fetcher.py          # IMAP SSL/STARTTLS client, search, filter & \Seen state preservation
 ├── main.py                   # Main CLI entrypoint (primary Gmail + secondary domain cycle)
 ├── Firmy.xlsx                # Active clients workbook (NIP, Nazwa skrócona, Adres email, Nazwa Firmy)
 ├── requirements.txt          # Python dependencies (fpdf2, python-dotenv, pytest, openpyxl)
@@ -114,7 +114,7 @@ pip install -r requirements.txt
    # Storage & clients
    SHARED_FOLDER_ROOT=D:\automatic-email-saving\shared_folder
    CLIENTS_FILE_NAME=Firmy.xlsx
-   ONLY_UNSEEN=True
+   ONLY_UNSEEN=False
    MONTH_CUTOFF_DAY=20
    ```
 
